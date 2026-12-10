@@ -1,0 +1,123 @@
+%% Hess&Smith Panels Methos (Vortex only)
+
+%Condition Setup
+coord = importdata("[Your File HEre]");
+x = coord(1:end,1);
+y = coord(1:end,2);
+
+V_inf_modulus = 10.0;
+alpha_deg = 0.0;
+alpha = deg2rad(alpha_deg);
+V_inf = [V_inf_modulus * cos(alpha), V_inf_modulus * sin(alpha)];
+
+
+
+
+%Posizione punti medi pannelli
+
+x_med = (x(1:(end-1)) + x(2:end))./2;
+y_med = (y(1:(end-1)) + y(2:end))./2;
+
+% dx, dy and thetas of panels
+dx = (x(2:end) - x(1:(end-1)));
+dy = (y(2:end) - y(1:(end-1)));
+l = sqrt(dx.^2 +dy.^2);
+
+
+x_ang = x(2:(end)) - x(1:end-1);
+y_ang = y(2:(end)) - y(1:end-1);
+
+theta = atan2(y_ang,x_ang);
+theta_deg = rad2deg(theta);
+
+beta = theta + pi/2;
+beta_deg = rad2deg(beta);
+
+norm_x = cos(beta);
+norm_y = sin(beta);
+
+
+N_pan = length(x)-1;
+A = zeros(N_pan + 1, N_pan);
+b = zeros(N_pan + 1, 1);
+
+ 
+At = zeros(N_pan, N_pan); %This little fella is needed for cleaner results
+
+
+tx = -norm_y;
+ty =  norm_x;
+
+for i = 1:N_pan
+    xp = x_med(i);
+    yp = y_med(i);
+    
+    b(i,1) = -(V_inf(1)*norm_x(i) + V_inf(2)*norm_y(i));
+    for j = 1:N_pan
+        if i ==j
+            A(i,j) = 0;
+        else
+            c = cos(theta(j));
+            s = sin(theta(j));
+            lj = l(j);
+
+            dxp = xp - x(j);
+            dyp = yp - y(j);
+            
+            % Local coordinate Sistem setup
+            x_loc =  c * dxp + s * dyp;
+            y_loc = -s * dxp + c * dyp;
+      
+            r1_sq = max(x_loc^2 + y_loc^2, 1e-16);
+            r2_sq = max((x_loc - lj)^2 + y_loc^2, 1e-16);
+            
+            th1 = atan2(y_loc, x_loc);
+            th2 = atan2(y_loc, x_loc - lj);
+            
+            u_loc = (1 / (2*pi)) * (th2 - th1);
+            v_loc = (1 / (4*pi)) * log(r2_sq / r1_sq);
+            
+            % Global System setup
+            u_glob = c * u_loc - s * v_loc;
+            v_glob = s * u_loc + c * v_loc;
+
+            % Equations System setup
+            A(i, j) = u_glob * norm_x(i) + v_glob * norm_y(i);
+            At(i, j) = u_glob * tx(i)     + v_glob * ty(i);
+        end
+    end
+end
+
+%Kutta Cond.
+A(N_pan + 1, 1) = 1.0;
+A(N_pan + 1, N_pan) = 1.0;
+b(N_pan + 1) = 0.0;
+
+
+R = A\b;
+
+Gamma = sum(R.*l);
+chord = max(x) - min(x);
+Cl = 2 * Gamma/ (V_inf_modulus * chord);
+
+
+V_tan = V_inf(1)*tx + V_inf(2)*ty + At * R;
+Cp = 1 - (V_tan / V_inf_modulus).^2;
+
+fprintf("Cl estimate = %.4f\n", Cl);
+
+% Visualization
+figure('Name', 'Airfoil e Cp Distribution');
+
+subplot(2, 1, 1);
+plot(x, y, '-o', 'LineWidth', 1.2, 'MarkerSize', 3, 'MarkerFaceColor', 'b');
+axis equal; 
+grid on;
+xlabel('x/c'); ylabel('y/c');
+title(sprintf('\\alpha = %.1f° | C_l \\approx %.4f', alpha_deg, Cl));
+
+subplot(2, 1, 2);
+plot(x_med, Cp, '-s', 'LineWidth', 1.2, 'MarkerSize', 3);
+grid on;
+xlabel('x/c'); ylabel('C_p');
+title('Cp distribution along the panels');
